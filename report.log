@@ -1,0 +1,4 @@
+2026-12-02 00:54:36,944 - pyswarms.single.global_best - INFO - Optimize for 50 iters with {'w': 0.8, 'c1': 1.5, 'c2': 1}
+2026-12-02 00:54:37,287 - pyswarms.single.global_best - INFO - Optimization finished | best cost: 22.041743599435215, best pos: [53.68066697 73.88557727 34.97307371 26.17529464 76.94888073 21.88441293]
+2026-12-02 01:05:05,064 - pyswarms.single.global_best - INFO - Optimize for 50 iters with {'w': 0.8, 'c1': 1.5, 'c2': 1}
+2026-12-02 01:05:05,522 - pyswarms.single.global_best - INFO - Optimization finished | best cost: 22.041743599435215, best pos: [53.68066697 73.88557727 34.97307371 26.17529464 76.94888073 21.88441293]

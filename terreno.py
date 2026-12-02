@@ -1,63 +1,157 @@
-"""
-MODULO 1: TERRENO
-=================
-Aquí se define el "mapa del problema": dónde están los puntos del terreno
-y qué cultivo hay en cada uno. Este módulo NO sabe nada de PSO.
-
-Paso 2 (cultivos): cada punto del terreno pertenece a un cultivo y cada
-cultivo tiene un peso de importancia. Más peso = es más importante que
-un sensor quede cerca de ese punto.
-"""
-
 import numpy as np
 
-# --- Parámetros del terreno ---------------------------------------------
-TAMAÑO_TERRENO = 100   # el terreno va de 0 a 100 m en x y en y
-RESOLUCION = 20        # cuadrícula de 20 x 20 puntos = 400 puntos
+TAMAÑO_TERRENO = 100
+RESOLUCION = 20
 
-# --- Cultivos -----------------------------------------------------------
-# El índice de cada cultivo es su número: 0 = maíz, 1 = tomate, 2 = chile
-NOMBRES_CULTIVOS = ["Maíz", "Tomate", "Chile"]
+NOMBRES_CULTIVOS = ["Grano de maíz", "Tomate rojo", "Chile verde"]
+PESOS_CULTIVOS = np.array([1.0, 1.8, 1.3])
 
-# Peso de importancia de cada cultivo (EJEMPLO: tú debes justificar tus
-# valores según los requerimientos hídricos de cada cultivo).
-#   Maíz  -> 1.0 (peso base)
-#   Tomate-> 2.0 (más sensible al estrés hídrico)
-#   Chile -> 1.5 (sensibilidad intermedia)
-PESOS_CULTIVOS = np.array([1.1, 1.9, 1.3])
+HUMEDAD_BASE = 25.0
+MANCHAS_HUMEDAD = [
+    (70, 25, 18, +12.0),
+    (25, 70, 20, -10.0),
+]
+GRADIENTE_X = 0.05
+
+SALINIDAD_BASE = 2.0
+GRADIENTE_Y_SAL = 0.012
+MANCHAS_SALINIDAD = [
+    (80, 80, 15, +2.0),
+]
+
+MATERIA_ORGANICA_BASE = 0.70
+MANCHAS_MATERIA_ORGANICA = [
+    (30, 30, 20, -0.35),
+    (75, 65, 20, +0.15),
+]
+
+ELEVACION_BASE = 10.0
+PENDIENTE_Y = 0.008
+MANCHAS_ELEVACION = [
+    (30, 40, 14, +0.5),
+    (60, 70, 15, -0.5),
+    (75, 30, 10, +0.3),
+]
+
+PERDIDA_MO_MAXIMA = 0.30
+
+COEF_VARIABILIDAD = 1.0
+COEF_ESTRES = 1.0
+COEF_DEPRESION = 0.5
+COEF_EROSION = 0.5
+
+PESO_SALINIDAD = 0.5
+PESO_MATERIA_ORGANICA = 0.5
 
 
 def crear_puntos_terreno():
-    """Devuelve una tabla de forma (400, 2) con las coordenadas (x, y)
-    de todos los puntos del terreno."""
     lineas = np.linspace(0, TAMAÑO_TERRENO, RESOLUCION)
     xx, yy = np.meshgrid(lineas, lineas)
     return np.column_stack([xx.ravel(), yy.ravel()])
 
 
 def asignar_cultivos(puntos):
-    """Reparte el terreno en 3 franjas verticales, una por cultivo.
-
-    x de 0 a 33    -> cultivo 0 (maíz)
-    x de 33 a 66   -> cultivo 1 (tomate)
-    x de 66 a 100  -> cultivo 2 (chile)
-
-    Devuelve un vector de 400 números (0, 1 o 2): el cultivo de cada punto.
-    """
     limites = [TAMAÑO_TERRENO / 3, 2 * TAMAÑO_TERRENO / 3]
     return np.digitize(puntos[:, 0], limites)
 
 
-def calcular_importancia(cultivos):
-    """Convierte el cultivo de cada punto en su peso de importancia.
-    Ejemplo: cultivos = [0, 1, 2]  ->  importancia = [1.0, 2.0, 1.5]
-    """
-    return PESOS_CULTIVOS[cultivos]
+def _sumar_manchas(valores, puntos, manchas):
+    x, y = puntos[:, 0], puntos[:, 1]
+    for cx, cy, radio, cambio in manchas:
+        distancia2 = (x - cx) ** 2 + (y - cy) ** 2
+        valores = valores + cambio * np.exp(-distancia2 / (2 * radio ** 2))
+    return valores
+
+
+def _normalizar(valores):
+    return (valores - valores.min()) / (valores.max() - valores.min())
+
+
+def _magnitud_cambio(valores, paso=1.0):
+    mapa = valores.reshape(RESOLUCION, RESOLUCION)
+    cambio_y, cambio_x = np.gradient(mapa, paso)
+    magnitud = np.sqrt(cambio_x ** 2 + cambio_y ** 2)
+    return (magnitud / magnitud.max()).ravel()
+
+
+def simular_humedad(puntos):
+    base = HUMEDAD_BASE + GRADIENTE_X * puntos[:, 0]
+    return _sumar_manchas(base, puntos, MANCHAS_HUMEDAD)
+
+
+def simular_salinidad(puntos):
+    base = SALINIDAD_BASE + GRADIENTE_Y_SAL * (TAMAÑO_TERRENO - puntos[:, 1])
+    return _sumar_manchas(base, puntos, MANCHAS_SALINIDAD)
+
+
+def simular_materia_organica(puntos):
+    base = np.full(len(puntos), MATERIA_ORGANICA_BASE)
+    mo = _sumar_manchas(base, puntos, MANCHAS_MATERIA_ORGANICA)
+    return np.clip(mo, 0.2, 1.0)
+
+
+def simular_elevacion(puntos):
+    base = ELEVACION_BASE + PENDIENTE_Y * puntos[:, 1]
+    return _sumar_manchas(base, puntos, MANCHAS_ELEVACION)
+
+
+def calcular_erosion(elevacion):
+    paso = TAMAÑO_TERRENO / (RESOLUCION - 1)
+    return _magnitud_cambio(elevacion, paso)
+
+
+def aplicar_perdida_materia_organica(materia_organica, erosion):
+    return materia_organica * (1 - PERDIDA_MO_MAXIMA * erosion)
+
+
+def calcular_variabilidad(humedad):
+    return _magnitud_cambio(humedad)
+
+
+def calcular_estres_suelo(salinidad, materia_organica):
+    return (PESO_SALINIDAD * _normalizar(salinidad)
+            + PESO_MATERIA_ORGANICA * (1 - _normalizar(materia_organica)))
+
+
+def calcular_depresion(elevacion):
+    return 1 - _normalizar(elevacion)
+
+
+def calcular_importancia(cultivos, variabilidad, estres, depresion, erosion):
+    return (PESOS_CULTIVOS[cultivos]
+            * (1 + COEF_VARIABILIDAD * variabilidad)
+            * (1 + COEF_ESTRES * estres)
+            * (1 + COEF_DEPRESION * depresion)
+            * (1 + COEF_EROSION * erosion))
 
 
 def crear_terreno():
-    """Arma todo el terreno y lo devuelve listo para usar."""
     puntos = crear_puntos_terreno()
     cultivos = asignar_cultivos(puntos)
-    importancia = calcular_importancia(cultivos)
-    return puntos, cultivos, importancia
+
+    humedad = simular_humedad(puntos)
+    salinidad = simular_salinidad(puntos)
+    elevacion = simular_elevacion(puntos)
+    erosion = calcular_erosion(elevacion)
+
+    materia_organica = aplicar_perdida_materia_organica(
+        simular_materia_organica(puntos), erosion)
+
+    importancia = calcular_importancia(
+        cultivos,
+        calcular_variabilidad(humedad),
+        calcular_estres_suelo(salinidad, materia_organica),
+        calcular_depresion(elevacion),
+        erosion,
+    )
+
+    return {
+        "puntos": puntos,
+        "cultivos": cultivos,
+        "humedad": humedad,
+        "salinidad": salinidad,
+        "materia_organica": materia_organica,
+        "elevacion": elevacion,
+        "erosion": erosion,
+        "importancia": importancia,
+    }
